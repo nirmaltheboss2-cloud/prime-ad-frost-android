@@ -11,31 +11,22 @@
         android:layout_gravity="center"
         android:background="@drawable/bg_frost_card"
         android:gravity="center"
-        android:minWidth="260dp"
+        android:minWidth="240dp"
         android:orientation="vertical"
-        android:paddingStart="28dp"
+        android:paddingStart="32dp"
         android:paddingTop="24dp"
-        android:paddingEnd="28dp"
+        android:paddingEnd="32dp"
         android:paddingBottom="24dp">
 
         <TextView
+            android:id="@+id/tvAdTimer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:letterSpacing="0.04"
-            android:text="AD MUTED &amp; FROSTED"
-            android:textColor="#CBD5E1"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvAdStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
-            android:text="Ad in progress"
+            android:text="--:--"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="28sp"
             android:textStyle="bold" />
 
         <Button
