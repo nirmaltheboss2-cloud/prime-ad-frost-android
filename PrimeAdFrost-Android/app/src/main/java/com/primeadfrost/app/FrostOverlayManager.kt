@@ -22,48 +22,60 @@ class FrostOverlayManager(
 
     private var frostView: View? = null
     private var frostParams: WindowManager.LayoutParams? = null
-    private var statusTextView: TextView? = null
+    private var timerTextView: TextView? = null
 
     private var peekPillView: View? = null
     private var isFrostShown = false
     private var isPeekPillShown = false
+    private var lastOpacityPct = -1
+    private var lastBlurRadius = -1
 
     fun canDrawOverlay(): Boolean = Settings.canDrawOverlays(context)
 
-    fun showFrost(label: String, opacityPct: Int, blurRadius: Int) {
+    fun showFrost(timerText: String, opacityPct: Int, blurRadius: Int) {
         if (!canDrawOverlay()) return
         hidePeekPill()
 
-        val alpha = ((opacityPct.coerceIn(75, 100) / 100f) * 255f).toInt().coerceIn(0, 255)
-        val veilDrawable = buildHeavyGreyVeil(alpha)
+        val clampedOpacity = opacityPct.coerceIn(75, 100)
+        val clampedBlur = blurRadius.coerceIn(20, 120)
 
         if (frostView == null) {
             val view = LayoutInflater.from(context).inflate(R.layout.overlay_frost, null)
-            statusTextView = view.findViewById(R.id.tvAdStatus)
+            timerTextView = view.findViewById(R.id.tvAdTimer)
             val btnViewAd = view.findViewById<Button>(R.id.btnViewAd)
             btnViewAd.setOnClickListener { onToggleViewAd() }
 
-            val params = buildFullScreenParams(blurRadius)
+            val params = buildFullScreenParams(clampedBlur)
             frostView = view
             frostParams = params
         }
 
-        frostView?.background = veilDrawable
-        statusTextView?.text = if (label.isNotBlank()) label else "Ad in progress"
-
-        val params = frostParams ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            params.blurBehindRadius = blurRadius.coerceIn(20, 120)
+        if (clampedOpacity != lastOpacityPct) {
+            val alpha = ((clampedOpacity / 100f) * 255f).toInt().coerceIn(0, 255)
+            frostView?.background = buildHeavyGreyVeil(alpha)
+            lastOpacityPct = clampedOpacity
         }
 
+        timerTextView?.text = if (timerText.isNotBlank()) timerText else "--:--"
+
+        val params = frostParams ?: return
+
         if (!isFrostShown) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.blurBehindRadius = clampedBlur
+            }
+            lastBlurRadius = clampedBlur
             try {
                 windowManager.addView(frostView, params)
                 isFrostShown = true
             } catch (_: Exception) {
                 isFrostShown = false
             }
-        } else {
+        } else if (clampedBlur != lastBlurRadius) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.blurBehindRadius = clampedBlur
+            }
+            lastBlurRadius = clampedBlur
             try {
                 windowManager.updateViewLayout(frostView, params)
             } catch (_: Exception) {
