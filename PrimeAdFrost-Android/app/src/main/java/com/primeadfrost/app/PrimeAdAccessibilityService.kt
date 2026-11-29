@@ -18,7 +18,7 @@ class PrimeAdAccessibilityService : AccessibilityService() {
 
     private var isAdRunning = false
     private var userViewingAd = false
-    private var lastAdLabel = ""
+    private var lastTimerText = ""
 
     private val primePackages = setOf(
         "com.amazon.avod.thirdpartyclient",
@@ -48,6 +48,10 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         Regex("^\\d+\\s*of\\s*\\d+\\s*[•·\\-|]\\s*\\d+:\\d+$", RegexOption.IGNORE_CASE)
     )
 
+    // Matches countdown values like "0:24", "00:24", "1:05", or "24s"
+    private val countdownRegex = Regex("\\b(\\d{1,2}:\\d{2}|\\d{1,3}s)\\b", RegexOption.IGNORE_CASE)
+    private val pureCountdownRegex = Regex("^\\d{1,2}:\\d{2}$|^\\d{1,3}s$", RegexOption.IGNORE_CASE)
+
     private val scanRunnable = Runnable {
         scanScheduled = false
         performScan()
@@ -59,18 +63,18 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         if (!detection.detected) {
             isAdRunning = false
             userViewingAd = false
-            lastAdLabel = ""
+            lastTimerText = ""
             applyCurrentState()
         }
     }
 
-    // Periodic heartbeat while an ad is active to catch when the ad ends cleanly
+    // Periodic heartbeat while an ad is active so the timer ticks smoothly every second
     private val activeAdPollRunnable = object : Runnable {
         override fun run() {
             if (!isAdRunning) return
             performScan()
             if (isAdRunning) {
-                handler.postDelayed(this, 600L)
+                handler.postDelayed(this, ACTIVE_POLL_MS)
             }
         }
     }
@@ -91,7 +95,6 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
 
-        // If user switched out of Prime Video (ignoring our own overlay package), reset immediately
         if (pkg != packageName && pkg !in primePackages) {
             if (isAdRunning) {
                 clearAdStateImmediately()
@@ -134,19 +137,20 @@ class PrimeAdAccessibilityService : AccessibilityService() {
                 handler.removeCallbacks(releaseAdRunnable)
                 adEndPending = false
             }
-            lastAdLabel = detection.label
-            if (detection.label.isNotBlank()) {
-                prefs.lastDetectedHint = detection.label
+            if (detection.timerText.isNotBlank()) {
+                lastTimerText = detection.timerText
+                prefs.lastDetectedHint = detection.timerText
+            } else if (lastTimerText.isBlank()) {
+                lastTimerText = "--:--"
             }
             if (!isAdRunning) {
                 isAdRunning = true
                 userViewingAd = false
                 handler.removeCallbacks(activeAdPollRunnable)
-                handler.postDelayed(activeAdPollRunnable, 600L)
+                handler.postDelayed(activeAdPollRunnable, ACTIVE_POLL_MS)
             }
             applyCurrentState()
         } else if (isAdRunning && !adEndPending) {
-            // Grace period so back-to-back ads (Ad 1 of 2 -> Ad 2 of 2) don't flash
             adEndPending = true
             handler.postDelayed(releaseAdRunnable, AD_END_GRACE_MS)
         }
@@ -166,7 +170,7 @@ class PrimeAdAccessibilityService : AccessibilityService() {
             audioController.setMuted(prefs.muteEnabled)
             if (prefs.frostEnabled) {
                 overlayManager.showFrost(
-                    label = lastAdLabel,
+                    timerText = lastTimerText,
                     opacityPct = prefs.frostOpacity,
                     blurRadius = prefs.blurRadius
                 )
@@ -184,12 +188,19 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         adEndPending = false
         isAdRunning = false
         userViewingAd = false
-        lastAdLabel = ""
+        lastTimerText = ""
         if (::audioController.isInitialized) audioController.release()
         if (::overlayManager.isInitialized) overlayManager.hideAll()
     }
 
-    private data class DetectionResult(val detected: Boolean, val label: String = "")
+    private data class DetectionResult(val detected: Boolean, val timerText: String = "")
+
+    private class ScanCollector {
+        var adDetected = false
+        var bestTimerText = ""
+        var bestBadgeText = ""
+        val standaloneCountdowns = mutableListOf<String>()
+    }
 
     private fun inspectCurrentWindow(): DetectionResult {
         val root = rootInActiveWindow ?: return DetectionResult(false)
@@ -198,49 +209,95 @@ class PrimeAdAccessibilityService : AccessibilityService() {
             return DetectionResult(false)
         }
         val customKw = prefs.customKeyword.lowercase()
-        return searchNode(root, customKw, depth = 0)
+        val collector = ScanCollector()
+        collectAdSignals(root, customKw, depth = 0, collector = collector)
+
+        if (!collector.adDetected) {
+            return DetectionResult(false)
+        }
+
+        val resolvedTimer = when {
+            collector.bestTimerText.isNotEmpty() -> collector.bestTimerText
+            collector.standaloneCountdowns.isNotEmpty() -> {
+                val countdown = collector.standaloneCountdowns.first()
+                if (collector.bestBadgeText.isNotEmpty() &&
+                    !collector.bestBadgeText.contains(countdown)
+                ) {
+                    "${collector.bestBadgeText} • $countdown"
+                } else {
+                    countdown
+                }
+            }
+            collector.bestBadgeText.isNotEmpty() -> collector.bestBadgeText
+            else -> "--:--"
+        }
+
+        return DetectionResult(true, resolvedTimer)
     }
 
-    private fun searchNode(
+    private fun collectAdSignals(
         node: AccessibilityNodeInfo?,
         customKeyword: String,
-        depth: Int
-    ): DetectionResult {
-        if (node == null || depth > MAX_TREE_DEPTH) return DetectionResult(false)
+        depth: Int,
+        collector: ScanCollector
+    ) {
+        if (node == null || depth > MAX_TREE_DEPTH) return
 
         if (node.isVisibleToUser) {
             val viewId = node.viewIdResourceName?.lowercase() ?: ""
             val text = node.text?.toString()?.trim()?.replace(Regex("\\s+"), " ") ?: ""
             val desc = node.contentDescription?.toString()?.trim()?.replace(Regex("\\s+"), " ") ?: ""
 
-            // 1. Optional user-defined keyword / view-ID substring
+            var nodeIsAdSignal = false
+
             if (customKeyword.isNotEmpty()) {
                 if (viewId.contains(customKeyword) ||
                     text.lowercase().contains(customKeyword) ||
                     desc.lowercase().contains(customKeyword)
                 ) {
-                    val label = text.ifEmpty { desc.ifEmpty { "Ad playing" } }
-                    return DetectionResult(true, label)
+                    nodeIsAdSignal = true
                 }
             }
 
-            // 2. Known Prime Video ad view IDs
-            if (viewId.isNotEmpty()) {
+            if (!nodeIsAdSignal && viewId.isNotEmpty()) {
                 for (token in adViewIdTokens) {
                     if (viewId.contains(token)) {
-                        val label = text.ifEmpty { desc.ifEmpty { "Ad playing" } }
-                        return DetectionResult(true, label)
+                        nodeIsAdSignal = true
+                        break
                     }
                 }
             }
 
-            // 3. Strict text / contentDescription match on short labels
-            for (candidate in listOf(text, desc)) {
-                if (candidate.isNotEmpty() && candidate.length <= 60) {
-                    for (pattern in adTextPatterns) {
-                        if (pattern.matches(candidate)) {
-                            return DetectionResult(true, candidate)
+            if (!nodeIsAdSignal) {
+                for (candidate in listOf(text, desc)) {
+                    if (candidate.isNotEmpty() && candidate.length <= 60) {
+                        for (pattern in adTextPatterns) {
+                            if (pattern.matches(candidate)) {
+                                nodeIsAdSignal = true
+                                break
+                            }
                         }
+                    }
+                    if (nodeIsAdSignal) break
+                }
+            }
+
+            if (nodeIsAdSignal) {
+                collector.adDetected = true
+                val label = text.ifEmpty { desc }
+                if (label.isNotEmpty()) {
+                    if (countdownRegex.containsMatchIn(label)) {
+                        if (collector.bestTimerText.isEmpty()) {
+                            collector.bestTimerText = label
+                        }
+                    } else if (collector.bestBadgeText.isEmpty()) {
+                        collector.bestBadgeText = label
+                    }
+                }
+            } else {
+                for (candidate in listOf(text, desc)) {
+                    if (candidate.isNotEmpty() && candidate.length <= 10 && pureCountdownRegex.matches(candidate)) {
+                        collector.standaloneCountdowns.add(candidate)
                     }
                 }
             }
@@ -249,16 +306,13 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         val count = node.childCount
         for (i in 0 until count) {
             val child = node.getChild(i) ?: continue
-            val result = searchNode(child, customKeyword, depth + 1)
-            if (result.detected) {
-                return result
-            }
+            collectAdSignals(child, customKeyword, depth + 1, collector)
         }
-        return DetectionResult(false)
     }
 
     companion object {
-        private const val SCAN_THROTTLE_MS = 250L
+        private const val SCAN_THROTTLE_MS = 200L
+        private const val ACTIVE_POLL_MS = 300L
         private const val AD_END_GRACE_MS = 1200L
         private const val MAX_TREE_DEPTH = 24
     }
