@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Prime Ad Frost</string>
+    <string name="accessibility_service_label">Prime Ad Frost</string>
+    <string name="accessibility_service_description">Detects Amazon Prime Video ad labels on screen so Prime Ad Frost can apply a heavy grey frosted overlay and mute audio automatically during ads.</string>
+</resources>
