@@ -55,17 +55,14 @@ class MainActivity : AppCompatActivity() {
         val btnPreview = findViewById<Button>(R.id.btnPreview)
         val etCustomKeyword = findViewById<EditText>(R.id.etCustomKeyword)
 
-        // Initialize UI from preferences
         swEnabled.isChecked = prefs.enabled
         swFrost.isChecked = prefs.frostEnabled
         swMute.isChecked = prefs.muteEnabled
 
-        // Opacity SeekBar: 0..25 maps to 75%..100%
         sbOpacity.max = 25
         sbOpacity.progress = prefs.frostOpacity - 75
         tvOpacityVal.text = "${prefs.frostOpacity}%"
 
-        // Blur SeekBar: 0..100 maps to 20..120
         sbBlur.max = 100
         sbBlur.progress = prefs.blurRadius - 20
         tvBlurVal.text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -139,7 +136,7 @@ class MainActivity : AppCompatActivity() {
                 previewActive = true
                 if (prefs.muteEnabled) previewAudio.setMuted(true)
                 previewOverlay.showFrost(
-                    label = "Preview Mode — Tap View Ad to close",
+                    timerText = "0:24",
                     opacityPct = prefs.frostOpacity,
                     blurRadius = prefs.blurRadius
                 )
