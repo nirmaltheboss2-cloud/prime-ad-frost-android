@@ -25,6 +25,9 @@ class AudioMuteController(context: Context) {
                     0
                 )
             }
+            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            }
         } else {
             if (!mutedByUs) return
             mutedByUs = false
@@ -34,7 +37,7 @@ class AudioMuteController(context: Context) {
                     AudioManager.ADJUST_UNMUTE,
                     0
                 )
-                if (savedVolume > 0 && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                if (savedVolume > 0) {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
                 }
             }
