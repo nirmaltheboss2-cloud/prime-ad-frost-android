@@ -13,11 +13,48 @@ class AudioMuteController(context: Context) {
 
     fun setMuted(shouldMute: Boolean) {
         if (shouldMute) {
+            val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val currentMute = audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+
             if (!mutedByUs) {
-                wasAlreadyMuted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
-                savedVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                wasAlreadyMuted = currentMute
+                savedVolume = currentVol
                 mutedByUs = true
+                applyMuteCommands()
+            } else if (currentVol > 0 || !currentMute) {
+                applyMuteCommands()
             }
+        } else {
+            if (!mutedByUs) return
+            mutedByUs = false
+            if (!wasAlreadyMuted) {
+                try {
+                    audioManager.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_UNMUTE,
+                        0
+                    )
+                } catch (_: Exception) {
+                }
+                if (savedVolume > 0) {
+                    try {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            savedVolume = -1
+        }
+    }
+
+    private fun applyMuteCommands() {
+        try {
+            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            }
+        } catch (_: Exception) {
+        }
+        try {
             if (!audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
                 audioManager.adjustStreamVolume(
                     AudioManager.STREAM_MUSIC,
@@ -25,23 +62,7 @@ class AudioMuteController(context: Context) {
                     0
                 )
             }
-            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-            }
-        } else {
-            if (!mutedByUs) return
-            mutedByUs = false
-            if (!wasAlreadyMuted) {
-                audioManager.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_UNMUTE,
-                    0
-                )
-                if (savedVolume > 0) {
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
-                }
-            }
-            savedVolume = -1
+        } catch (_: Exception) {
         }
     }
 
