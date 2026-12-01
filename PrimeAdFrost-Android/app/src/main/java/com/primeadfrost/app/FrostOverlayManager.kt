@@ -146,7 +146,8 @@ class FrostOverlayManager(
 
 private fun buildFullScreenParams(blurRadius: Int): WindowManager.LayoutParams {
     var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
@@ -160,12 +161,15 @@ private fun buildFullScreenParams(blurRadius: Int): WindowManager.LayoutParams {
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.CENTER
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             this.blurBehindRadius = blurRadius.coerceIn(20, 120)
         }
     }
 }
-
     private fun buildHeavyGreyVeil(alpha: Int): GradientDrawable {
         val top = Color.argb(alpha, 50, 55, 64)
         val mid = Color.argb(alpha, 38, 42, 50)
