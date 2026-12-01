@@ -19,6 +19,7 @@ class PrimeAdAccessibilityService : AccessibilityService() {
     private var isAdRunning = false
     private var userViewingAd = false
     private var lastTimerText = ""
+    private var muteChecksRemaining = 0
 
     private val primePackages = setOf(
         "com.amazon.avod.thirdpartyclient",
@@ -64,15 +65,23 @@ class PrimeAdAccessibilityService : AccessibilityService() {
             isAdRunning = false
             userViewingAd = false
             lastTimerText = ""
-            cancelMuteVerify()
+            stopMuteCheckLoop()
             applyCurrentState()
         }
     }
 
-    // Re-assert mute shortly after ad start in case Prime Video resets audio focus
-    private val muteVerifyRunnable = Runnable {
-        if (isAdRunning && !userViewingAd && prefs.enabled && prefs.muteEnabled) {
-            audioController.forceReapplyMute()
+    // Check every 1 second for 5 seconds when the overlay is triggered
+    private val muteCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!isAdRunning || userViewingAd || !prefs.enabled || !prefs.muteEnabled) {
+                muteChecksRemaining = 0
+                return
+            }
+            audioController.ensureMuted()
+            muteChecksRemaining -= 1
+            if (muteChecksRemaining > 0) {
+                handler.postDelayed(this, MUTE_CHECK_INTERVAL_MS)
+            }
         }
     }
 
@@ -156,7 +165,7 @@ class PrimeAdAccessibilityService : AccessibilityService() {
                 userViewingAd = false
                 handler.removeCallbacks(activeAdPollRunnable)
                 handler.postDelayed(activeAdPollRunnable, ACTIVE_POLL_MS)
-                scheduleMuteVerify()
+                startMuteCheckLoop()
             }
             applyCurrentState()
         } else if (isAdRunning && !adEndPending) {
@@ -165,29 +174,29 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun scheduleMuteVerify() {
-        cancelMuteVerify()
-        handler.postDelayed(muteVerifyRunnable, 250L)
-        handler.postDelayed(muteVerifyRunnable, 750L)
-        handler.postDelayed(muteVerifyRunnable, 1500L)
+    private fun startMuteCheckLoop() {
+        stopMuteCheckLoop()
+        muteChecksRemaining = MUTE_CHECK_COUNT
+        handler.postDelayed(muteCheckRunnable, MUTE_CHECK_INTERVAL_MS)
     }
 
-    private fun cancelMuteVerify() {
-        handler.removeCallbacks(muteVerifyRunnable)
+    private fun stopMuteCheckLoop() {
+        muteChecksRemaining = 0
+        handler.removeCallbacks(muteCheckRunnable)
     }
 
     private fun applyCurrentState() {
         if (!isAdRunning || !prefs.enabled) {
-            cancelMuteVerify()
-            audioController.setMuted(false)
+            stopMuteCheckLoop()
             overlayManager.hideAll()
+            audioController.setMuted(false)
             return
         }
 
         if (userViewingAd) {
-            cancelMuteVerify()
-            audioController.setMuted(false)
+            stopMuteCheckLoop()
             overlayManager.showPeekPill()
+            audioController.setMuted(false)
         } else {
             audioController.setMuted(prefs.muteEnabled)
             if (prefs.frostEnabled) {
@@ -206,14 +215,14 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(scanRunnable)
         handler.removeCallbacks(releaseAdRunnable)
         handler.removeCallbacks(activeAdPollRunnable)
-        cancelMuteVerify()
+        stopMuteCheckLoop()
         scanScheduled = false
         adEndPending = false
         isAdRunning = false
         userViewingAd = false
         lastTimerText = ""
-        if (::audioController.isInitialized) audioController.release()
         if (::overlayManager.isInitialized) overlayManager.hideAll()
+        if (::audioController.isInitialized) audioController.release()
     }
 
     private data class DetectionResult(val detected: Boolean, val timerText: String = "")
@@ -378,6 +387,8 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         private const val SCAN_THROTTLE_MS = 200L
         private const val ACTIVE_POLL_MS = 300L
         private const val AD_END_GRACE_MS = 1200L
+        private const val MUTE_CHECK_INTERVAL_MS = 1000L
+        private const val MUTE_CHECK_COUNT = 5
         private const val MAX_TREE_DEPTH = 24
     }
 }
