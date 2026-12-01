@@ -64,7 +64,15 @@ class PrimeAdAccessibilityService : AccessibilityService() {
             isAdRunning = false
             userViewingAd = false
             lastTimerText = ""
+            cancelMuteVerify()
             applyCurrentState()
+        }
+    }
+
+    // Re-assert mute shortly after ad start in case Prime Video resets audio focus
+    private val muteVerifyRunnable = Runnable {
+        if (isAdRunning && !userViewingAd && prefs.enabled && prefs.muteEnabled) {
+            audioController.forceReapplyMute()
         }
     }
 
@@ -142,11 +150,13 @@ class PrimeAdAccessibilityService : AccessibilityService() {
             } else if (lastTimerText.isBlank()) {
                 lastTimerText = "--:--"
             }
-            if (!isAdRunning) {
+            val newlyStarted = !isAdRunning
+            if (newlyStarted) {
                 isAdRunning = true
                 userViewingAd = false
                 handler.removeCallbacks(activeAdPollRunnable)
                 handler.postDelayed(activeAdPollRunnable, ACTIVE_POLL_MS)
+                scheduleMuteVerify()
             }
             applyCurrentState()
         } else if (isAdRunning && !adEndPending) {
@@ -155,14 +165,27 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun scheduleMuteVerify() {
+        cancelMuteVerify()
+        handler.postDelayed(muteVerifyRunnable, 250L)
+        handler.postDelayed(muteVerifyRunnable, 750L)
+        handler.postDelayed(muteVerifyRunnable, 1500L)
+    }
+
+    private fun cancelMuteVerify() {
+        handler.removeCallbacks(muteVerifyRunnable)
+    }
+
     private fun applyCurrentState() {
         if (!isAdRunning || !prefs.enabled) {
+            cancelMuteVerify()
             audioController.setMuted(false)
             overlayManager.hideAll()
             return
         }
 
         if (userViewingAd) {
+            cancelMuteVerify()
             audioController.setMuted(false)
             overlayManager.showPeekPill()
         } else {
@@ -183,6 +206,7 @@ class PrimeAdAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(scanRunnable)
         handler.removeCallbacks(releaseAdRunnable)
         handler.removeCallbacks(activeAdPollRunnable)
+        cancelMuteVerify()
         scanScheduled = false
         adEndPending = false
         isAdRunning = false
