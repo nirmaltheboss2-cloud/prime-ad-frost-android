@@ -18,50 +18,32 @@ class AudioMuteController(context: Context) {
                 savedVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                 mutedByUs = true
             }
-            if (!audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
-                try {
-                    audioManager.adjustStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.ADJUST_MUTE,
-                        0
-                    )
-                } catch (_: Exception) {
-                }
-            }
+            ensureMuted()
         } else {
             if (!mutedByUs) return
             mutedByUs = false
             if (!wasAlreadyMuted) {
-                try {
-                    audioManager.adjustStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.ADJUST_UNMUTE,
-                        0
-                    )
-                } catch (_: Exception) {
-                }
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_UNMUTE,
+                    0
+                )
                 if (savedVolume > 0 && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
-                    try {
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
-                    } catch (_: Exception) {
-                    }
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0)
                 }
             }
             savedVolume = -1
         }
     }
 
-    fun forceReapplyMute() {
+    fun ensureMuted() {
         if (!mutedByUs) return
         if (!audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
-            try {
-                audioManager.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_MUTE,
-                    0
-                )
-            } catch (_: Exception) {
-            }
+            audioManager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_MUTE,
+                0
+            )
         }
     }
 
